@@ -1,0 +1,46 @@
+name: Ripristina media Russo A2
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/restore-concerto-a2.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  restore:
+    if: github.repository == 'JDShimoda/Languages-Media-Russian' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+      - name: Verify originals and restore only the new course
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 2497c61e2fb2dec47e94b2fe94d8352d52a9d041
+          curl -fL --retry 3 'https://github.com/JDShimoda/Languages-Media-Russian/releases/download/concerto-a2-v1/01_Languages_Media_Russian_Concerto_A2_v1.zip' -o /tmp/media.zip
+          curl -fL --retry 3 'https://github.com/JDShimoda/Languages-Media-Russian/releases/download/concerto-a2-v1/Languages_Ripristino_Centrale_2027-01-02.zip' -o /tmp/central.zip
+          echo 'aa5aa7bfe5b6d58a130924f5c3dbdecf95ef389ebad670353c907915ccd8bad0  /tmp/media.zip' | sha256sum -c -
+          echo '8cd410620ca16d4dabb059dbd279bf36a0346cab09bdb06cbbf9d739692eec2f  /tmp/central.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import zipfile, json, hashlib
+          from pathlib import Path
+          root=Path('v1/il-concerto-proibito')
+          assert not root.exists(), 'Course already present; no overwrite'
+          with zipfile.ZipFile('/tmp/central.zip') as c:
+              mapping=json.loads(c.read('tools/media-maps/russian-concerto-v1.json'))
+          assert len(mapping)==317
+          with zipfile.ZipFile('/tmp/media.zip') as m:
+              assert m.testzip() is None
+              for row in mapping.values():
+                  url=row['url']; assert url.startswith('/Languages-Media-Russian/v1/il-concerto-proibito/')
+                  path=Path(url.removeprefix('/Languages-Media-Russian/')); assert '..' not in path.parts
+                  data=m.read(str(path)); assert len(data)==row['bytes'] and hashlib.sha256(data).hexdigest()==row['sha256']
+                  path.parent.mkdir(parents=True,exist_ok=True); path.write_bytes(data)
+          print('317 assets verified')
+          PY
+          git add -- v1/il-concerto-proibito
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Restore verified Russian A2 media without changing B1'
+          git push origin HEAD:main
