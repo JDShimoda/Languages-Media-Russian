@@ -1,0 +1,44 @@
+name: Import verified Voice R2
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import-voice-r2.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.repository == 'JDShimoda/Languages-Media-Russian' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+      - name: Verify and import new voice assets only
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 3fb52f582aad95ec6e33d4ec2790984a307e991f
+          curl -fL --retry 3 'https://github.com/JDShimoda/Languages/releases/download/voice-r2-20270102/Languages_russian_Voices_R2.zip' -o /tmp/media.zip
+          echo 'd7ca19ff4b97e61e02f6bbc9205711b2cc88a32cede340a1233bc4d934bc9c36  /tmp/media.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import zipfile,json,hashlib
+          from pathlib import Path
+          root=Path('v1/la-melodia-del-grande-fiume/voice-r2')
+          assert not root.exists()
+          with zipfile.ZipFile('/tmp/media.zip') as z:
+              assert z.testzip() is None
+              manifest=json.loads(z.read(str(root/'manifest-publication.json')))
+              rows=manifest['files'];assert len(rows)==50
+              for r in rows.values():
+                  u=r['url'];assert u.startswith('/Languages-Media-Russian/'+str(root)+'/')
+                  p=Path(u.removeprefix('/Languages-Media-Russian/'));assert p.is_relative_to(root) and '..' not in p.parts
+                  data=z.read(str(p));assert len(data)==r['bytes'] and hashlib.sha256(data).hexdigest()==r['sha256']
+                  p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
+              (root/'manifest-publication.json').write_bytes(z.read(str(root/'manifest-publication.json')))
+          print('50 verified assets')
+          PY
+          git add -- v1/la-melodia-del-grande-fiume/voice-r2
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Import Voice R2; preserve original audio'
+          git push origin HEAD:main
